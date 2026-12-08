@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.16...3.21)
 set(INSTALL_GTEST OFF)
 
+set_property(CACHE CMAKE_BUILD_TYPE PROPERTY STRINGS "Debug" "Release" "MinSizeRel" "RelWithDebInfo" "Coverage")
+
 # Change obs-plugintemplate to your plugin's name in a machine-readable format (e.g.:
 # obs-myawesomeplugin) and set
 project(ReplayWorkbench VERSION 0.0.1)
@@ -103,7 +105,14 @@ elseif(OS_MACOS)
 
   # --- Linux-specific build settings and tasks ---
 else()
-  target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -Wall)
+	target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE
+		$<$<CONFIG:Debug>:-Og -ggdb3>
+		$<$<CONFIG:Coverage>: -O0 -ggdb3 --coverage -fprofile-arcs -ftest-coverage>
+		-Wall -Wextra -Wpedantic)
+	target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE
+		$<$<CONFIG:Coverage>:gcov>)
+	target_link_options(${CMAKE_PROJECT_NAME} PRIVATE
+		$<$<CONFIG:Coverage>:--coverage>)
 endif()
 # --- End of section ---
 
@@ -111,8 +120,46 @@ setup_plugin_target(${CMAKE_PROJECT_NAME})
 
 add_executable(tests test/blockCirclebufTests.cc)
 target_include_directories(tests PUBLIC include)
-target_link_libraries(tests GTest::gtest_main ${CMAKE_PROJECT_NAME})
+target_compile_options(tests PRIVATE
+	$<$<CONFIG:Debug>:-Og -ggdb3>
+	$<$<CONFIG:Coverage>: -O0 -ggdb3 --coverage -fprofile-arcs -ftest-coverage>
+	-Wall -Wextra -Wpedantic)
+target_link_libraries(tests
+	GTest::gtest_main ${CMAKE_PROJECT_NAME}
+	$<$<CONFIG:Coverage>:gcov>)
+target_link_options(tests PUBLIC $<$<CONFIG:Coverage>:--coverage>)
 
 include(GoogleTest)
 gtest_discover_tests(tests)
 enable_testing()
+
+string(TOLOWER "${CMAKE_BUILD_TYPE}" BUILD_TYPE_LOWER)
+if (BUILD_TYPE_LOWER STREQUAL "coverage")
+	find_program(GCOVR_PATH gcovr REQUIRED)
+	add_custom_target(coverage ALL
+		COMMAND ${CMAKE_COMMAND} -E echo "Cleaning old coverage data..."
+		COMMAND find ${CMAKE_BINARY_DIR} -name "*.gcda" -delete
+		COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure -C $<CONFIG>
+		COMMAND ${GCOVR_PATH}
+			--verbose
+			--root ${CMAKE_SOURCE_DIR}
+			--gcov-filter ".*"
+			--filter ${CMAKE_SOURCE_DIR}/src
+			--filter ${CMAKE_SOURCE_DIR}/include
+			--filter ${CMAKE_SOURCE_DIR}/test
+			--exclude ${CMAKE_BINARY_DIR}
+			--exclude-throw-branches
+			--exclude-unreachable-branches
+			--html-details ${CMAKE_BINARY_DIR}/coverage.html
+			--html-title "ReplayWorkbench code coverage report."
+			--html-tab-size 16
+			--decisions
+			--calls
+			--print-summary
+			${CMAKE_BINARY_DIR}
+		WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+		COMMENT "Running tests and generating gcovr coverage report..."
+	)
+	add_dependencies(coverage tests)
+endif()
+
