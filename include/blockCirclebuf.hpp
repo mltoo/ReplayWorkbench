@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <assert.h>
 #include <cstdio>
+#include <cstring>
 #include <iostream>
 #include <memory>
 #include <new>
@@ -464,14 +465,15 @@ public:
 				            ? this
 							: this->protectionStartEndPtr};
 				std::size_t currentDist{this->protectionLength + 1u};
-				std::size_t distToSplit{currentDist};
+				std::size_t distToSplit{this->protectionLength};
 				this->next->protectionStartEndPtr = currentPS;
-				this->next->protectionLength      = this->protectionLength;
-				//          ^^^ gets incremented later
-				if (this->protectionLength == 1
-				    && this->totalProtectionLength == 1u) {
-					this->protectionStartEndPtr = this->next;
+				if (currentPS->protectionStartEndPtr == this) {
+					currentPS->protectionStartEndPtr = this->next;
 				}
+				// if (this->protectionLength == 1
+				//    && this->totalProtectionLength == 1u) {
+				//	this->protectionStartEndPtr = this->next;
+				//}
 				Block* currentBlock{this->next};
 
 				do {
@@ -482,7 +484,7 @@ public:
 					// counter to represent the new protection length
 					while (currentDist <= currentPS->totalProtectionLength) {
 						if (currentBlock->protectionStartEndPtr == currentPS) {
-							currentBlock->protectionLength++;
+							currentBlock->protectionLength = currentDist;
 						} else {
 							// skip to the end of this higher-priority PS
 							Block* higherPS
@@ -491,10 +493,7 @@ public:
 							              : currentBlock->protectionStartEndPtr;
 							currentDist += (higherPS->totalProtectionLength
 							                - currentBlock->protectionLength);
-							currentDist++; // 1 more for the ->next below
-
-							currentBlock
-							      = higherPS->protectionStartEndPtr->next;
+							currentBlock = higherPS->protectionStartEndPtr;
 						}
 						currentBlock = currentBlock->next;
 						currentDist++;
@@ -515,11 +514,12 @@ public:
 						if (candidatePS->protectionLength != 1) {
 							currentDist += (candidatePS->protectionLength - 1);
 							distToSplit += (candidatePS->protectionLength - 1);
-							candidatePS = currentPS->protectionStartEndPtr;
+							candidatePS = candidatePS->protectionStartEndPtr;
 						}
 
-						if (currentPS->totalProtectionLength > currentDist) {
-							// if the PS extends over the current end pointer,
+						if (candidatePS->totalProtectionLength + 1
+						    >= currentDist) {
+							// if the PS extends to the current end pointer,
 							// process it and increment its blocks'
 							// protectionLengths
 							currentPS = candidatePS;
